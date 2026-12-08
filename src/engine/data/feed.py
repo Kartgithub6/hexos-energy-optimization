@@ -222,8 +222,7 @@ def update(since: date | None = None, until: date | None = None, verbose=True) -
         ec_raw = pd.Series(dtype="float64", name="price_eur_mwh", index=pd.DatetimeIndex([], tz="UTC"))
     sm_raw = fetch_smard(since, until)
     if ec_raw.empty and sm_raw.empty:
-        raise RuntimeError("both price sources failed")
-        
+        raise RuntimeError("both price sources failed")   
     new = pd.DataFrame({"energy_charts": to_hourly(ec_raw), "smard": to_hourly(sm_raw)})
     new["price_eur_mwh"] = new["energy_charts"].fillna(new["smard"])
     prices = merge(prices, new)

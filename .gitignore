@@ -29,3 +29,11 @@ HEXOS_MARKET_CONCEPTS.md
 
 # Build artefacts
 src/*.egg-info/
+
+# Downloaded market price series (Netztransparenz / ENTSO-E) - do not republish
+data/idaep_*.csv
+data/spot_*.csv
+data/rebap_*.csv
+
+# Local scratch
+incoming/
