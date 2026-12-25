@@ -35,6 +35,8 @@ import argparse
 import json
 import os
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
@@ -54,8 +56,15 @@ UA = {"User-Agent": "HEXOS-data-feed (github.com/Kartgithub6/hexos-energy-optimi
 
 def _get_json(url, timeout=60):
     req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode("utf-8"))
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            transient = e.code in (408, 429) or 500 <= e.code < 600
+            if not transient or attempt == 2:
+                raise
+            time.sleep(2 ** attempt)
 
 
 # ------------------------------------------------------------- Energy-Charts
