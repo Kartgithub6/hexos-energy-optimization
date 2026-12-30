@@ -37,6 +37,8 @@ import socket
 import time
 import os
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from urllib.error import HTTPError, URLError

@@ -1,9 +1,40 @@
 """Data feed: parsers, merge, gap finder and cross-check, all on sample
 payloads in the shape the APIs return. Nothing here touches the network."""
+import urllib.error
+from unittest.mock import MagicMock, Mock
+
 import pandas as pd
 import pytest
 
 from engine.data import feed
+
+
+def test_get_json_retries_transient_http_error(monkeypatch):
+    unavailable = urllib.error.HTTPError("url", 503, "Unavailable", {}, None)
+    response = MagicMock()
+    response.__enter__.return_value = response
+    response.read.return_value = b'{"ok": true}'
+    urlopen = Mock(side_effect=[unavailable, response])
+    sleeps = []
+    monkeypatch.setattr(feed.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(feed.time, "sleep", sleeps.append)
+
+    assert feed._get_json("https://example.test/data") == {"ok": True}
+    assert urlopen.call_count == 2
+    assert sleeps == [1]
+
+
+def test_get_json_does_not_retry_permanent_http_error(monkeypatch):
+    not_found = urllib.error.HTTPError("url", 404, "Not Found", {}, None)
+    urlopen = Mock(side_effect=not_found)
+    sleeps = []
+    monkeypatch.setattr(feed.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(feed.time, "sleep", sleeps.append)
+
+    with pytest.raises(urllib.error.HTTPError):
+        feed._get_json("https://example.test/data")
+    assert urlopen.call_count == 1
+    assert sleeps == []
 
 
 def test_parse_energy_charts_and_hourly_mean():
