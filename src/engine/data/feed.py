@@ -36,6 +36,7 @@ import json
 import os
 import sys
 import time
+import socket
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -54,17 +55,24 @@ MUNICH = (48.137, 11.575)
 UA = {"User-Agent": "HEXOS-data-feed (github.com/Kartgithub6/hexos-energy-optimization)"}
 
 
-def _get_json(url, timeout=60):
-    req = urllib.request.Request(url, headers=UA)
-    for attempt in range(3):
+def _get_json(url, timeout=30, attempts=5):
+    for attempt in range(attempts):
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
-                return json.loads(r.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            transient = e.code in (408, 429) or 500 <= e.code < 600
-            if not transient or attempt == 2:
+            with urllib.request.urlopen(url, timeout=timeout) as r:
+                return json.load(r)
+        except (
+            urllib.error.HTTPError,
+            urllib.error.URLError,
+            TimeoutError,
+            socket.timeout,
+        ) as error:
+            if isinstance(error, urllib.error.HTTPError):
+                is_transient = error.code in (408, 429, 500, 502, 503, 504)
+            else:
+                is_transient = True
+            if not is_transient or attempt == attempts - 1:
                 raise
-            time.sleep(2 ** attempt)
+            time.sleep(min(2 ** attempt, 30))
 
 
 # ------------------------------------------------------------- Energy-Charts
