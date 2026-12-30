@@ -66,11 +66,14 @@ ramp limits, and start-up costs. The same model also runs on
 
 - Keeps its open data current with a daily, self-checking data feed (see below).
 
-- Backed by a 134-test pytest suite, run by GitHub Actions on every push,
+- Simulates two-stage operation: a day-ahead position, then hourly intraday
+  re-planning against it (see below).
+
+- Backed by a 165-test pytest suite, run by GitHub Actions on every push,
   covering storage continuity, constraint satisfaction, energy-balance
   invariants, MPC behaviour, the bidding layer (monotone curves, settlement,
   ordering against perfect foresight), the wear models and rainflow counter,
-  backend parity, and the data-feed parsers.
+  backend parity, the data-feed parsers, the daily plan and the intraday loop.
 
 ## Getting started
 
@@ -78,7 +81,7 @@ ramp limits, and start-up costs. The same model also runs on
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 pip install linopy pypsa psutil                     # optional: Linopy / PyPSA back-ends, benchmark memory on Windows
-pytest -q                                           # 134 passing (Linopy/PyPSA tests skip if not installed)
+pytest -q                                           # 165 passing (Linopy/PyPSA tests skip if not installed)
 streamlit run app/streamlit_app.py                  # launch the dashboard
 ```
 
@@ -161,12 +164,61 @@ The cross-check has already paid off: it showed that `year_DE_2024.csv` had
 lost one hour at a daylight-saving switch, which shifted its last nine weeks of
 prices by an hour. `prepare_year_ec.py` now aligns hours without dropping any.
 
+## Tomorrow's plan, every day
+
+Right after the feed, the same Action runs `scenarios/run_daily_plan.py`: it
+takes tomorrow's day-ahead prices (Berlin delivery day), the Open-Meteo forecast
+for PV and heat-pump COP, and the demo site's demand profiles
+(`data/site/site_profiles.csv`), and solves one 48 h window three ways: no
+battery, wear-blind battery and wear-aware battery. Day-after prices are not
+auctioned yet, so the second day repeats tomorrow's prices and is labelled as
+such; it only decides where the battery ends the day. The plan for tomorrow,
+a running `summary.csv` and a readable `latest.md` go to `data/plans/` on the
+`data-feed` branch; yesterday's end-of-day storage levels are today's start.
+
+```bash
+python -m engine.data.feed                         # newest prices and weather
+python scenarios/run_daily_plan.py                 # tomorrow
+python scenarios/run_daily_plan.py --date 2026-10-27 --capex 300
+python scenarios/export_site_profiles.py           # only when the site changes
+```
+
+## Day-ahead, then intraday
+
+`engine/market/intraday.py` runs the site in two stages. At 12:00 the plan for
+the next day becomes its day-ahead position. From then on the site re-plans
+every hour: it sees the intraday price a few hours ahead and may trade away from
+the position, paying a one-way transaction cost. `scenarios/run_intraday_value.py`
+compares "day-ahead only" with "day-ahead plus intraday" for three ways of
+pricing battery wear (ignored, flat per kWh, by cycle depth) and scores every
+schedule with the same rainflow yardstick. The question behind it: does a flat
+wear cost keep the battery out of shallow intraday corrections that are worth
+making?
+
+The machinery is built and tested, including a download of intraday auction
+prices from the ENTSO-E Transparency Platform. The experiment itself still waits
+for that year of real prices: until then the script falls back to a synthetic
+placeholder series, marks its output `_SYNTH`, and its numbers are not results.
+The loop uses one intraday price per hour, not the order book, and treats the
+site as a price taker. Assumptions and limits are in
+[`docs/INTRADAY.md`](docs/INTRADAY.md).
+
+```bash
+python scenarios/run_intraday_value.py --data 2025 --days 14 --start-day 180    # quick check
+python scenarios/fetch_entsoe.py --probe 2025-07-01                             # needs ENTSOE_API_TOKEN
+python scenarios/fetch_entsoe.py --year 2025 --sequence 1
+python scenarios/run_intraday_value.py --data 2025 --intraday data/intraday_DE_2025_seq1.csv
+python scenarios/animate_intraday_day.py                                        # the loop over two days
+```
+
 ## Scope
 
 HEXOS is an offline optimization and control-strategy engine — it works out and
 tests the best schedule, but it isn't wired to live hardware and doesn't run a
 plant in real time. It also isn't a trading tool or an equipment-sizing tool;
-the goal is simply to minimize a site's operating cost.
+the goal is simply to minimize a site's operating cost. The intraday loop
+measures what re-planning against intraday prices is worth to the site; it does
+not place orders or model an order book.
 
 ## Provenance
 

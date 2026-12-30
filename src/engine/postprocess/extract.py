@@ -32,4 +32,9 @@ def extract_results(m):
         for c in m.CHP
     }
     res["ev_units"] = {e: [pyo.value(m.ev_p[e, t]) for t in T] for e in m.EV}
+    if hasattr(m, "seg_e"):          # cycle-depth wear: energy per depth segment
+        res["seg_e"] = [[pyo.value(m.seg_e[j, t]) for t in T] for j in m.SEG]
+    if hasattr(m, "dev_buy"):        # intraday position: traded deviations
+        res["dev_buy"] = g(m.dev_buy)
+        res["dev_sell"] = g(m.dev_sell)
     return res

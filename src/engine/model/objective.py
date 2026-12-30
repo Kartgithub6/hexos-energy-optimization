@@ -25,6 +25,10 @@ battery only cycles when the spread also pays for the capacity it uses up.
 Unlike the terminal value this is a real cost, but solve_rolling still reports
 energy cost only; score wear after the fact with engine.postprocess.wear so
 wear-aware and wear-blind runs are judged by the same yardstick.
+
+Intraday position (optional, off by default): when cfg['intraday'] is set,
+engine.technologies.position charges a one-way transaction cost on every kWh
+the site's grid exchange deviates from its day-ahead position.
 """
 import statistics
 import pyomo.environ as pyo
@@ -51,12 +55,18 @@ def add_objective(m):
         terms += demand_charge * m.peak_import
         terms -= _terminal_value(m) * m.soc[m.T.last()]
         terms += _wear_cost(m)
+        terms += _deviation_cost(m)
         return terms
     m.cost = pyo.Objective(rule=total_cost, sense=pyo.minimize)
 
 
 def _wear_cost(m):
     f = getattr(m, "wear_cost_terms", None)
+    return f(m) if f is not None else 0.0
+
+
+def _deviation_cost(m):
+    f = getattr(m, "deviation_cost_terms", None)
     return f(m) if f is not None else 0.0
 
 

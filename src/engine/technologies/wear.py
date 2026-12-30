@@ -49,7 +49,9 @@ Limits, stated plainly:
     simple form). engine.postprocess.wear reports it separately.
   * In a rolling-horizon solve the window's starting energy is spread over the
     segments shallowest-first, which is optimistic for the first hours of each
-    window.
+    window. A caller that re-plans often can avoid this by passing the
+    segment energies it ended on as `battery.seg_init` (a list of J values
+    that sum to `soc_init`); engine.market.intraday does.
 """
 from __future__ import annotations
 
@@ -128,7 +130,11 @@ def add_wear(m, b: dict):
     m.seg_e = pyo.Var(m.SEG, m.T, domain=NN)
     m.seg_ch = pyo.Var(m.SEG, m.T, domain=NN)
     m.seg_dis = pyo.Var(m.SEG, m.T, domain=NN)
-    e0 = initial_split(b.get("soc_init", 0.0), E, J)
+    e0 = b.get("seg_init")
+    if e0 is None:
+        e0 = initial_split(b.get("soc_init", 0.0), E, J)
+    elif len(e0) != J:
+        raise ValueError(f"battery.seg_init needs {J} values, got {len(e0)}")
 
     def seg_dyn(m, j, t):
         prev = e0[j - 1] if t == m.T.first() else m.seg_e[j, t - 1]

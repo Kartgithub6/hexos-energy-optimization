@@ -8,7 +8,7 @@ import pyomo.environ as pyo
 
 from engine.model import core, objective
 from engine.technologies import (balances, grid, pv, battery, chp, boiler,
-                                 heatpump, rod, heat_storage, ev, curtail)
+                                 heatpump, rod, heat_storage, ev, curtail, position)
 
 
 def _disabled(cfg):
@@ -61,6 +61,8 @@ def build_model(data, cfg, dt_hours=1.0, cyclic=True):
 
     curtail.add_curtail_lock(m)
     curtail.add_disabled_locks(m, off)
+    if cfg.get("intraday"):
+        position.add_position(m, cfg["intraday"])
 
     objective.add_objective(m)
     return m
