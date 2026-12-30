@@ -33,10 +33,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import socket
+import time
 import os
 import sys
 import urllib.parse
 import urllib.request
+from urllib.error import HTTPError, URLError
 from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
@@ -52,11 +55,22 @@ MUNICH = (48.137, 11.575)
 UA = {"User-Agent": "HEXOS-data-feed (github.com/Kartgithub6/hexos-energy-optimization)"}
 
 
-def _get_json(url, timeout=60):
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode("utf-8"))
-
+def _get_json(url, timeout=30, attempts=5):
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as r:
+                return json.load(r)
+        except (HTTPError, URLError, TimeoutError, socket.timeout) as error:
+            is_transient = (
+                isinstance(error, (URLError, TimeoutError, socket.timeout))
+                or (
+                    isinstance(error, HTTPError)
+                    and error.code in (408, 429, 500, 502, 503, 504)
+                )
+            )
+            if not is_transient or attempt == attempts - 1:
+                raise
+            time.sleep(min(2 ** attempt * 2, 30))
 
 # ------------------------------------------------------------- Energy-Charts
 def parse_energy_charts(payload) -> pd.Series:
@@ -217,10 +231,11 @@ def update(since: date | None = None, until: date | None = None, verbose=True) -
     until = until or (date.today() + timedelta(days=1))   # tomorrow clears ~12:45 CET
     try:
         ec_raw = fetch_energy_charts(since, until)
-    except Exception as e:                      # source changed or unreachable
-        print(f"  ! Energy-Charts unavailable ({e}); continuing on SMARD alone")
-        ec_raw = pd.Series(dtype="float64", name="price_eur_mwh", index=pd.DatetimeIndex([], tz="UTC"))
-    sm_raw = fetch_smard(since, until)
+    except (HTTPError, URLError, TimeoutError, socket.timeout) as error:
+        print(f"Energy-Charts failed after retries ({error}); falling back to SMARD.")
+        ec_raw = fetch_smard(since, until)  # Use your existing SMARD helper name
+        #ec_raw = pd.Series(dtype="float64", name="price_eur_mwh", index=pd.DatetimeIndex([], tz="UTC"))
+        #sm_raw = fetch_smard(since, until)
     if ec_raw.empty and sm_raw.empty:
         raise RuntimeError("both price sources failed")   
     new = pd.DataFrame({"energy_charts": to_hourly(ec_raw), "smard": to_hourly(sm_raw)})
